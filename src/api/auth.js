@@ -58,12 +58,28 @@ function getSession(req) {
   } catch { return null; }
 }
 async function getUser(id){return read("auth/users/"+id+".json");}
-async function sendSms(to,code) {
-  const sid=process.env.TWILIO_ACCOUNT_SID,token=process.env.TWILIO_AUTH_TOKEN,from=process.env.TWILIO_FROM_NUMBER;
-  if(!sid||!token||!from)throw Error("SMS delivery is not configured yet. Add the Twilio account SID, auth token and sender number in Vercel.");
-  const body=new URLSearchParams({To:to,From:from,Body:"Your NearT4sk verification code is "+code+". It expires in 10 minutes."});
-  const r=await fetch("https://api.twilio.com/2010-04-01/Accounts/"+sid+"/Messages.json",{method:"POST",headers:{Authorization:"Basic "+Buffer.from(sid+":"+token).toString("base64"),"Content-Type":"application/x-www-form-urlencoded"},body});
-  if(!r.ok)throw Error("Could not send SMS right now. Please check the SMS provider settings and try again.");
+async function twilioRequest(url,body) {
+  const sid=process.env.TWILIO_ACCOUNT_SID,token=process.env.TWILIO_AUTH_TOKEN;
+  if(!sid||!token)throw Error("SMS provider is not connected. Add the Twilio Account SID and Auth Token in Vercel.");
+  const r=await fetch(url,{method:"POST",headers:{Authorization:"Basic "+Buffer.from(sid+":"+token).toString("base64"),"Content-Type":"application/x-www-form-urlencoded"},body});
+  const data=await r.json().catch(()=>({}));
+  return {r,data};
+}
+async function sendSms(to) {
+  const service=process.env.TWILIO_VERIFY_SERVICE_SID;
+  if(!service)throw Error("SMS provider is not connected. Add the Twilio Verify Service SID in Vercel.");
+  const {r}=await twilioRequest("https://verify.twilio.com/v2/Services/"+service+"/Verifications",new URLSearchParams({To:to,Channel:"sms"}));
+  if(!r.ok)throw Error("Twilio could not send the code. Check your Verify service, account status and destination number.");
+}
+async function checkSmsVerification(to,code) {
+  const service=process.env.TWILIO_VERIFY_SERVICE_SID;
+  if(!service)throw Error("SMS provider is not connected. Add the Twilio Verify Service SID in Vercel.");
+  const {r,data}=await twilioRequest("https://verify.twilio.com/v2/Services/"+service+"/VerificationCheck",new URLSearchParams({To:to,Code:String(code||"").trim()}));
+  if(!r.ok) {
+    if(r.status===404||r.status===400)return false;
+    throw Error("Twilio could not check the code. Please try again.");
+  }
+  return data.status==="approved";
 }
 async function sendEmail(to,subject,textBody,htmlBody) {
   const api=process.env.RESEND_API_KEY,from=process.env.NEARTASK_FROM_EMAIL;
@@ -102,17 +118,16 @@ export default async function handler(req,res) {
       const phone=normalizePhone(body.phone),id=phoneHash(phone),now=Date.now();
       const previous=await read("auth/otp/"+id+".json");
       if(previous&&now-previous.sentAt<60_000)return json(res,429,{error:"Please wait a minute before requesting another code."});
-      const code=String(randomInt(100000,1000000));
-      await write("auth/otp/"+id+".json",{phone,codeHash:mac(phone+":"+code),expires:now+10*60*1000,sentAt:now,attempts:0});
-      try { await sendSms(phone,code); } catch(e) { await write("auth/otp/"+id+".json",{phone,codeHash:"",expires:0,sentAt:now,attempts:0}); return json(res,503,{error:e.message}); }
+      await write("auth/otp/"+id+".json",{phone,codeHash:"twilio-verify",expires:now+10*60*1000,sentAt:now,attempts:0});
+      try { await sendSms(phone); } catch(e) { await write("auth/otp/"+id+".json",{phone,codeHash:"",expires:0,sentAt:now,attempts:0}); return json(res,503,{error:e.message}); }
       return json(res,200,{sent:true});
     }
     if(action==="verify") {
       const phone=normalizePhone(body.phone),id=phoneHash(phone),path="auth/otp/"+id+".json",challenge=await read(path);
       if(!challenge||challenge.expires<Date.now()||challenge.attempts>=5)return json(res,400,{error:"Code expired. Request a new code."});
-      const supplied=mac(phone+":"+String(body.code||"").trim());
-      const a=Buffer.from(supplied),b=Buffer.from(challenge.codeHash||"");
-      if(a.length!==b.length||!timingSafeEqual(a,b)){challenge.attempts++;await write(path,challenge);return json(res,400,{error:"That code is incorrect. Try again."});}
+      let approved=false;
+      try { approved=await checkSmsVerification(phone,body.code); } catch(e) { return json(res,503,{error:e.message}); }
+      if(!approved){challenge.attempts++;await write(path,challenge);return json(res,400,{error:"That code is incorrect. Try again."});}
       await write("auth/verified/"+id+".json",{phone,expires:Date.now()+10*60*1000});
       await write(path,{phone,codeHash:"",expires:0,sentAt:challenge.sentAt,attempts:5});
       const user=await getUser(id);

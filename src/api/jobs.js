@@ -35,7 +35,7 @@ async function notifyVerifiedSubscribers(job) {
           const r=await fetch(b.url,{cache:"no-store"});if(!r.ok)return;
           const user=decodeUser(await r.text());if(!user||!user.emailVerified||!user.emailAlerts||!user.email)return;
           const payload=Buffer.from(user.id).toString("base64url"),sig=createHmac("sha256",process.env.NEARTASK_AUTH_SECRET||"").update("unsubscribe:"+user.id).digest("base64url"),unsubscribe=site+"/api/auth?action=unsubscribe&token="+encodeURIComponent(payload+"."+sig);
-          await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+api,"Content-Type":"application/json"},body:JSON.stringify({from,to:[user.email],subject:"New local job on NearT4sk: "+job.title,text:"A new job was posted near "+job.location+". View it: "+link+" Unsubscribe: "+unsubscribe,html:"<p>A new local job was posted near "+safe(job.location)+".</p><h2>"+safe(job.title)+"</h2><p>"+safe(job.description.slice(0,500))+"</p><p><a href=\""+link+"\"">View job</a></p><p>You opted in to NearT4sk job alerts. <a href='"+unsubscribe+"'>Unsubscribe</a></p>"})});
+          await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+api,"Content-Type":"application/json"},body:JSON.stringify({from,to:[user.email],subject:"New local job on NearT4sk: "+job.title,text:"A new job was posted near "+job.location+". View it: "+link+" Unsubscribe: "+unsubscribe,html:"<p>A new local job was posted near "+safe(job.location)+".</p><h2>"+safe(job.title)+"</h2><p>"+safe(job.description.slice(0,500))+"</p><p><a href=\""+link+"\">View job</a></p><p>You opted in to NearT4sk job alerts. <a href='"+unsubscribe+"'>Unsubscribe</a></p>"})});
         }catch{}
       }));
     }

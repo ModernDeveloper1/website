@@ -63,11 +63,15 @@ async function dataFlowsSender(token) {
   if(configured)return configured;
   const r=await fetch("https://sms.dataflows.com.au/api/http/sender-ids",{headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
   const body=await r.json().catch(()=>({}));
-  if(!r.ok||body.status!=="success")throw Error("DataFlows could not load your SMS sender. Check the account and sender ID setup.");
-  const list=Array.isArray(body.data)?body.data:(body.data?.sender_ids||body.data?.senderIds||body.data?.items||[]);
+  if(!r.ok||body.status!=="success") {
+    const detail=String(body.message||body.error||"").trim();
+    throw Error("DataFlows sender list failed ("+r.status+")"+(detail?": "+detail:". Check that API access is enabled in DataFlows."));
+  }
+  const data=body.data;
+  const list=Array.isArray(data)?data:(data?.sender_ids||data?.senderIds||data?.items||body.sender_ids||body.senderIds||[]);
   const first=Array.isArray(list)?list[0]:null;
-  const value=typeof first==="string"?first:(first?.sender_id||first?.sender||first?.name||first?.value||first?.number);
-  if(!value)throw Error("No usable DataFlows sender ID was found on the account.");
+  const value=typeof first==="string"?first:(first?.sender_id||first?.sender||first?.name||first?.value||first?.number||data?.sender_id||data?.senderId);
+  if(!value)throw Error("DataFlows returned no sender ID. Set DATAFLOWS_SENDER_ID in Vercel to the approved sender name or number from your DataFlows account.");
   return String(value);
 }
 async function sendSms(to,code) {

@@ -81,6 +81,17 @@ export default async function handler(req,res) {
   try {
     if(!SECRET())return json(res,500,{error:"Authentication is not configured."});
     const action=String(req.query?.action||"");
+    if(req.method==="GET"&&action==="unsubscribe") {
+      try {
+        const [p,s]=String(req.query?.token||"").split(".");
+        const id=Buffer.from(p||"","base64url").toString("utf8");
+        if(!id||!s||!SECRET())throw Error();
+        const expected=createHmac("sha256",SECRET()).update("unsubscribe:"+id).digest(),actual=Buffer.from(s,"base64url");
+        if(actual.length!==expected.length||!timingSafeEqual(actual,expected))throw Error();
+        const user=await getUser(id);if(user){user.emailAlerts=false;user.updatedAt=Date.now();await write("auth/users/"+id+".json",user,true);}
+        res.setHeader("Content-Type","text/html; charset=utf-8");res.setHeader("Cache-Control","no-store");return res.end("<!doctype html><title>Unsubscribed | NearT4sk</title><p>You have been unsubscribed from NearT4sk job alert emails.</p><p><a href='/'>Return to NearT4sk</a></p>");
+      } catch {res.setHeader("Content-Type","text/html; charset=utf-8");return res.end("<!doctype html><title>Unsubscribe | NearT4sk</title><p>This unsubscribe link is invalid.</p>");}
+    }
     if(req.method==="GET"&&action==="session") {
       const s=getSession(req); if(!s)return json(res,200,{signedIn:false});
       const user=await getUser(s.h); return json(res,200,user?{signedIn:true,name:user.name,email:user.email,emailVerified:!!user.emailVerified,emailAlerts:!!user.emailAlerts}:{signedIn:false});

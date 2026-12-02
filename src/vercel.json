@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://neartask-local-jobs-board-2fvmbswge-moderndeveloper1s-projects.vercel.app/api/:path*"
+    }
+  ]
+}

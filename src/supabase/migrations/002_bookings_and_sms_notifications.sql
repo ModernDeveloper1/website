@@ -10,8 +10,7 @@ create table if not exists public.bookings (
   message text check (message is null or char_length(message) <= 1200),
   scheduled_at timestamptz,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint booking_not_job_owner check (booked_by <> created_by)
+  updated_at timestamptz not null default now()
 );
 
 -- Keep the requester and job owner from seeing unrelated bookings.

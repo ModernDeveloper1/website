@@ -1,5 +1,5 @@
 import { put, list } from "@vercel/blob";
-import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
+import { randomUUID, createHmac, timingSafeEqual, createHash, createDecipheriv } from "node:crypto";
 
 const json=(res,status,data)=>{res.statusCode=status;res.setHeader("Content-Type","application/json; charset=utf-8");res.setHeader("Cache-Control","no-store");res.end(JSON.stringify(data));};
 function signed(req) {
@@ -15,10 +15,8 @@ function signed(req) {
 const escText=x=>String(x||"").trim();
 function decodeUser(raw) {
   const secret=process.env.NEARTASK_AUTH_SECRET;if(!secret)return null;
-  const key=createHmac("sha256",secret).update("neart4sk-user-data").digest();
-  const x=JSON.parse(raw);
-  const {createDecipheriv}=require("node:crypto");
-  const dec=createDecipheriv("aes-256-gcm",key,Buffer.from(x.iv,"base64"));
+  const key=createHash("sha256").update(secret).digest();
+  const x=JSON.parse(raw),dec=createDecipheriv("aes-256-gcm",key,Buffer.from(x.iv,"base64"));
   dec.setAuthTag(Buffer.from(x.tag,"base64"));
   return JSON.parse(Buffer.concat([dec.update(Buffer.from(x.data,"base64")),dec.final()]).toString("utf8"));
 }

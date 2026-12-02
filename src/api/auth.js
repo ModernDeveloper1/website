@@ -62,11 +62,14 @@ async function dataFlowsSender(token) {
   const configured=String(process.env.DATAFLOWS_SENDER_ID||"").trim();
   if(configured)return configured;
   const r=await fetch("https://sms.dataflows.com.au/api/http/sender-ids",{headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
-  const body=await r.json().catch(()=>({}));
+  const raw=await r.text();
+  let body={};
+  try { body=JSON.parse(raw); } catch {}
   if(!r.ok||body.status!=="success") {
     const detail=String(body.message||body.error||body.error_message||body.errors?.[0]?.message||"").trim();
     const apiStatus=String(body.status||"missing status");
-    throw Error("DataFlows sender list failed (HTTP "+r.status+", API status "+apiStatus+")"+(detail?": "+detail:"")+". Check the DataFlows API token/access, or set DATAFLOWS_SENDER_ID in Vercel to an approved sender name or number to bypass sender-list lookup.");
+    const excerpt=!detail&&!body.status?raw.replace(/\\s+/g," ").trim().slice(0,180):"";
+    throw Error("DataFlows sender list failed (HTTP "+r.status+", API status "+apiStatus+")"+(detail?": "+detail:excerpt?": response "+excerpt:"")+". Use an approved sender ID from DataFlows in Vercel as DATAFLOWS_SENDER_ID to bypass this lookup, or check the API token/access.");
   }
   const data=body.data;
   const list=Array.isArray(data)?data:(data?.sender_ids||data?.senderIds||data?.items||body.sender_ids||body.senderIds||[]);

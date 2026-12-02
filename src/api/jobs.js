@@ -13,6 +13,36 @@ function signed(req) {
   } catch{return false;}
 }
 const escText=x=>String(x||"").trim();
+function decodeUser(raw) {
+  const secret=process.env.NEARTASK_AUTH_SECRET;if(!secret)return null;
+  const key=createHmac("sha256",secret).update("neart4sk-user-data").digest();
+  const x=JSON.parse(raw);
+  const {createDecipheriv}=require("node:crypto");
+  const dec=createDecipheriv("aes-256-gcm",key,Buffer.from(x.iv,"base64"));
+  dec.setAuthTag(Buffer.from(x.tag,"base64"));
+  return JSON.parse(Buffer.concat([dec.update(Buffer.from(x.data,"base64")),dec.final()]).toString("utf8"));
+}
+async function notifyVerifiedSubscribers(job) {
+  try {
+    const api=process.env.RESEND_API_KEY,from=process.env.NEARTASK_FROM_EMAIL;
+    if(!api||!from)return;
+    const {blobs=[]}=await list({prefix:"auth/users/",limit:1000});
+    const site=process.env.NEARTASK_SITE_URL||"https://neartask-local-jobs-board.vercel.app";
+    const link=site+"/job/?id="+encodeURIComponent(job.id);
+    const safe=s=>String(s||"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+    for(let i=0;i<blobs.length;i+=8) {
+      const batch=blobs.slice(i,i+8);
+      await Promise.all(batch.map(async b=>{
+        try {
+          const r=await fetch(b.url,{cache:"no-store"});if(!r.ok)return;
+          const user=decodeUser(await r.text());if(!user||!user.emailVerified||!user.emailAlerts||!user.email)return;
+          await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:"Bearer "+api,"Content-Type":"application/json"},body:JSON.stringify({from,to:[user.email],subject:"New local job on NearT4sk: "+job.title,text:"A new job was posted near "+job.location+". View it: "+link,html:"<p>A new local job was posted near "+safe(job.location)+".</p><h2>"+safe(job.title)+"</h2><p>"+safe(job.description.slice(0,500))+"</p><p><a href=\\""+link+"\\">View job</a></p><p>You're receiving this because you opted in to NearT4sk job alerts.</p>"})});
+        }catch{}
+      }));
+    }
+  }catch{}
+}
+
 export default async function handler(req,res) {
   try {
     if(req.method==="GET") {

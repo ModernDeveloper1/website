@@ -71,6 +71,7 @@ export default async function handler(req,res) {
     }
     const job={id,title,category,location,description,contact,photo,createdAt};
     await put("jobs/data/"+id+".json",JSON.stringify(job),{access:"public",addRandomSuffix:false,contentType:"application/json"});
+    await notifyVerifiedSubscribers(job);
     return json(res,201,{id});
   } catch(e) {return json(res,500,{error:e?.message||"Could not process this request."});}
 }

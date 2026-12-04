@@ -1,4 +1,15 @@
 import { put, list } from "@vercel/blob";
+import { initializeApp, cert, getApps } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+
+function firebaseAdminAuth() {
+  const raw=process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if(!raw)throw Error("Firebase server credentials are missing from this Preview deployment.");
+  let service;
+  try { service=JSON.parse(raw); } catch { throw Error("Firebase server credentials are not valid JSON."); }
+  const app=getApps().find(x=>x.name==="neart4sk") || initializeApp({credential:cert(service)}, "neart4sk");
+  return getAuth(app);
+}
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual, createCipheriv, createDecipheriv } from "node:crypto";
 
 const SECRET = () => process.env.NEARTASK_AUTH_SECRET || "";
@@ -119,6 +130,17 @@ export default async function handler(req,res) {
     }
     if(req.method!=="POST") {res.setHeader("Allow","GET, POST");return json(res,405,{error:"Method not allowed."});}
     const body=req.body&&typeof req.body==="object"?req.body:{};
+    if(action==="firebase-session") {
+      const idToken=String(body.idToken||"");
+      if(idToken.length<100)return json(res,400,{error:"Firebase sign-in token is missing. Please verify your number again."});
+      const decoded=await firebaseAdminAuth().verifyIdToken(idToken);
+      const phone=normalizePhone(decoded.phone_number||"");
+      const id=phoneHash(phone);
+      await write("auth/verified/"+id+".json",{phone,expires:Date.now()+10*60*1000});
+      const user=await getUser(id);
+      if(user){setSession(res,user);return json(res,200,{registered:true,emailVerified:!!user.emailVerified});}
+      return json(res,200,{registered:false});
+    }
     if(action==="send") {
       const phone=normalizePhone(body.phone),id=phoneHash(phone),now=Date.now();
       const previous=await read("auth/otp/"+id+".json");
